@@ -1,0 +1,464 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String?  @unique
+  password  String?
+  role      UserRole @default(USER)
+  isGuest   Boolean  @default(false)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  characters Character[]
+}
+
+model Character {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  name      String
+  
+  // Stats
+  level     Int      @default(1)
+  experience Int     @default(0)
+  gold      Int      @default(0)
+  
+  // Map Position
+  mapId     String   @default("world_map")
+  x         Float    @default(0)
+  y         Float    @default(0)
+
+  // Battle Attributes
+  hp        Int      @default(15)
+  maxHp     Int      @default(15)
+  vitality  Int      @default(1)
+  attack    Int      @default(1)
+  defense   Int      @default(1)
+  luck      Int      @default(1)
+  speed     Int      @default(1)
+  movementSpeed Float @default(1.0)
+  
+  currentAction    String?
+  actionStartTime  DateTime?
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  skills     CharacterSkill[]
+  inventory  InventoryItem[]
+  logs        ActionLog[]
+  cooldowns   CharacterCooldown[]
+  quests      CharacterQuest[]
+  recipes     CharacterRecipe[] 
+  buffs       Json?    @default("[]") // [{ stat: "attack", value: 2, duration: 10 }]
+  clearedLocationIds String[] @default([]) // List of location IDs the player has successfully battled in
+  visitedLocationIds String[] @default([]) // List of location IDs the player has visited
+  
+  // Statistics
+  killCounts   Json?   @default("{}") // { "chicken": 10 }
+  gatherCounts Json?   @default("{}") // { "oak_wood": 20 }
+  
+  // Async Crafting
+  activeCrafting Json? // { recipeId: "slug", quantity: 5, startTime: "ISO...", durationTotal: 50 }
+  
+  home          PlayerHome?
+  workers       Worker[]
+  activeDungeon DungeonInstance?
+
+  // Dungeon Attributes
+  dungeonEndurance Int     @default(1)
+  dungeonSpirit    Int     @default(1)
+  dungeonRecall    Int     @default(1)
+  dungeonCapacity  Int     @default(1)
+}
+
+model DungeonInstance {
+  id          String   @id @default(uuid())
+  characterId String   @unique
+  character   Character @relation(fields: [characterId], references: [id])
+  locationId  String?
+  
+  grid        String   // JSON: Tile[][]
+  width       Int      @default(30)
+  height      Int      @default(30)
+  
+  currentX    Int
+  currentY    Int
+  exitX       Int
+  exitY       Int
+  
+  stamina     Int      @default(30)
+  battlePoints Int     @default(0)
+  maxWeight   Int      @default(0)
+  currentWeight Int    @default(0)
+  level       Int      @default(1)
+
+  loot        String   // JSON: Item[]
+  
+  status      String   @default("active") // active, completed, failed
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Quest {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  title       String
+  description String
+  
+  // JSON for requirements/rewards
+  requirements Json?   // e.g. { "items": [{ "slug": "wood", "quantity": 5 }], "level": 1 }
+  rewards      Json?   // e.g. { "items": [{ "slug": "gold", "quantity": 50 }], "xp": 100 }
+  
+  prerequisiteSlug String? // For quest chains
+
+  npcSlug     String?
+  npc         Npc?      @relation(fields: [npcSlug], references: [slug])
+
+  characterQuests CharacterQuest[]
+}
+
+model CharacterQuest {
+  id          String   @id @default(uuid())
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id])
+  questId     String
+  quest       Quest    @relation(fields: [questId], references: [id])
+  
+  isCompleted Boolean  @default(false)
+  completedAt DateTime?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([characterId, questId])
+}
+
+model Location {
+  id            String   @id @default(cuid())
+  name          String
+  mapId         String
+  x             Float
+  y             Float
+  type          String   @default("wild") // wild, town, resource, dungeon
+  level         Int      @default(1)
+  description   String?
+  resourceType  String? // oak_wood, copper_ore
+  skillRequired Json?    // { woodcutting: 1 }
+  minYield      Int      @default(1)
+  maxYield      Int      @default(1)
+  cooldown      Int      @default(300) // in seconds
+  secondaryResourceType String?
+  secondaryResourceChance Float? // 0.0 to 1.0
+  secondaryMinYield     Int      @default(1)
+  secondaryMaxYield     Int      @default(1)
+  
+  tertiaryResourceType  String?
+  tertiaryResourceChance Float?
+  tertiaryMinYield      Int      @default(1)
+  tertiaryMaxYield      Int      @default(1)
+
+  // Actions
+  portalMapId     String?
+  portalX         Float?
+  portalY         Float?
+  
+  craftingStation String? // e.g., "workbench", "anvil"
+  
+  shopSlug        String?
+  shop            Shop?    @relation(fields: [shopSlug], references: [slug])
+  
+  dungeonSlug     String? // e.g., "goblin_cave"
+
+  enemies       LocationEnemy[]
+  npcs          LocationNpc[]
+
+  workers       Worker[] // Active workers here
+  
+  hireableWorkerSlugs Json? // ["novice_lumberjack", "expert_miner"]
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([mapId, x, y])
+}
+
+model Shop {
+  slug         String     @id
+  name         String
+  restockHours Int        @default(24)
+  items        Json       
+  locations    Location[]
+}
+
+
+model Skill {
+  slug      String   @id
+  name      String
+  type      String   @default("gathering") // gathering, crafting, combat
+  maxLevel  Int      @default(99)
+  
+  characterSkills CharacterSkill[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CharacterSkill {
+  id          String    @id @default(uuid())
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id])
+  type        String    // Used as foreign key to Skill.slug
+  skill       Skill?    @relation(fields: [type], references: [slug])
+  level       Int       @default(1)
+  experience  Int       @default(0)
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  @@unique([characterId, type])
+}
+
+model ItemType {
+  slug      String   @id
+  name      String
+  
+  parentTypeSlug String?
+  parent         ItemType?  @relation("TypeHierarchy", fields: [parentTypeSlug], references: [slug])
+  children       ItemType[] @relation("TypeHierarchy")
+
+  items     Item[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Item {
+  id          String   @id @default(uuid())
+  slug        String   @unique // e.g. "oak_wood"
+  name        String
+
+  typeSlug    String
+  type        ItemType @relation(fields: [typeSlug], references: [slug])
+  
+  // Economy & Gear
+  price       Int      @default(0)
+  slot        String?  // "tool", "head", "chest", "legs"
+  stats       Json?    // e.g. { "woodcutting": 1, "mining": 1 }
+
+  inventory   InventoryItem[]
+  drops       EnemyDrop[]
+}
+
+model ActionLog {
+  id          String   @id @default(uuid())
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id])
+  message     String
+  createdAt   DateTime @default(now())
+}
+
+model CharacterCooldown {
+  id          String   @id @default(uuid())
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id])
+  type        String   // e.g. "woodcutting", "mining"
+  expiresAt   DateTime
+
+  @@unique([characterId, type])
+}
+
+model InventoryItem {
+  id          String   @id @default(uuid())
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id])
+  itemId      String
+  item        Item     @relation(fields: [itemId], references: [id])
+  quantity    Int      @default(0)
+  
+  isEquipped  Boolean  @default(false)
+
+  @@unique([characterId, itemId])
+}
+
+model Enemy {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String
+  level       Int      @default(1)
+  xp          Int      @default(10)
+  
+  // Battle Stats
+  minHp       Int      @default(10)
+  maxHp       Int      @default(10)
+  minAtk      Int      @default(1)
+  maxAtk      Int      @default(1)
+  minDef      Int      @default(0)
+  maxDef      Int      @default(0)
+  speed       Int      @default(1)
+  
+  minGold     Int      @default(0)
+  maxGold     Int      @default(0)
+  
+  locations   LocationEnemy[]
+  drops       EnemyDrop[]
+}
+
+model EnemyDrop {
+  id          String   @id @default(uuid())
+  enemyId     String
+  enemy       Enemy    @relation(fields: [enemyId], references: [id])
+  itemId      String
+  item        Item     @relation(fields: [itemId], references: [id])
+  
+  chance      Float    @default(1.0) // 0.0 - 1.0 (e.g. 0.05 for 5%)
+  minQuantity Int      @default(1)
+  maxQuantity Int      @default(1)
+  rarity      String   @default("common") // common, uncommon, rare
+  
+  @@unique([enemyId, itemId])
+}
+
+model LocationEnemy {
+  id          String   @id @default(uuid())
+  locationId  String
+  location    Location @relation(fields: [locationId], references: [id])
+  enemyId     String
+  enemy       Enemy    @relation(fields: [enemyId], references: [id])
+  
+  spawnRate   Float    @default(0.1) // 0.0 to 1.0 (or weight)
+  
+  @@unique([locationId, enemyId])
+}
+
+model Npc {
+  id        String   @id @default(uuid())
+  slug      String   @unique
+  name      String
+  text      String
+
+  quests    Quest[]
+
+  locations LocationNpc[]
+}
+
+model LocationNpc {
+  id         String   @id @default(uuid())
+  locationId String
+  location   Location @relation(fields: [locationId], references: [id])
+  npcId      String
+  npc        Npc      @relation(fields: [npcId], references: [id])
+
+  @@unique([locationId, npcId])
+}
+
+model Recipe {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String
+  description String?
+  
+  skill       String   // tailoring, smithing, etc.
+  level       Int      @default(1)
+  xp          Int      @default(10)
+  craftTime   Int      @default(2) // in seconds
+  
+  // JSON for ingredients: { "wood": 2, "iron_ore": 1 }
+  ingredients Json     
+  
+  // Result
+  resultItemSlug String
+  resultQuantity Int      @default(1)
+  
+  isSecret    Boolean     @default(false)
+  
+  characterRecipes CharacterRecipe[]
+}
+
+model CharacterRecipe {
+  id          String   @id @default(uuid())
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id])
+  recipeId    String
+  recipe      Recipe   @relation(fields: [recipeId], references: [id])
+  
+  isDiscovered Boolean @default(true) // Usually if they have it, it's discovered.
+  
+  createdAt   DateTime @default(now())
+
+  @@unique([characterId, recipeId])
+}
+
+model PlayerHome {
+  id          String    @id @default(uuid())
+  characterId String    @unique
+  character   Character @relation(fields: [characterId], references: [id])
+  mapId       String
+  x           Float       
+  y           Float
+  level       Int       @default(1)
+  activeUpgrade Json?   // { startTime, duration, targetLevel }
+  furniture   Json?     // [{ id, itemSlug, ... }]
+  workers     Worker[]
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([mapId, x, y])
+}
+
+model Worker {
+  id          String    @id @default(uuid())
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id])
+  homeId      String
+  home        PlayerHome @relation(fields: [homeId], references: [id])
+  
+  type        String    // "dummy", "lumberjack", "experienced_lumberjack"
+  name        String
+  
+  // Job Info
+  jobLocationId String?
+  jobLocation   Location? @relation(fields: [jobLocationId], references: [id])
+  jobType       String?   // "woodcutting", "battle"
+  jobStartedAt  DateTime?
+
+  level         Int       @default(1)
+  xp            Int       @default(0)
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model WorkerDefinition {
+  slug        String   @id
+  name        String
+  level       Int      @default(1)
+  comfort     Int      @default(0)
+  skills      Json     // [{ skillSlug: "woodcutting", minLevel: 1, maxLevel: 10 }]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Map {
+  slug         String   @id
+  name         String
+  imageUrl     String
+  defaultSpeed Float    @default(1.0)
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}

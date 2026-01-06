@@ -1,0 +1,34 @@
+
+model Enemy {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String
+  level       Int      @default(1)
+  
+  // Battle Stats
+  minHp       Int      @default(10)
+  maxHp       Int      @default(10)
+  minAtk      Int      @default(1)
+  maxAtk      Int      @default(1)
+  minDef      Int      @default(0)
+  maxDef      Int      @default(0)
+  speed       Int      @default(1)
+  
+  locations   LocationEnemy[]
+  drops       EnemyDrop[]
+}
+
+model EnemyDrop {
+  id          String   @id @default(uuid())
+  enemyId     String
+  enemy       Enemy    @relation(fields: [enemyId], references: [id])
+  itemId      String
+  item        Item     @relation(fields: [itemId], references: [id])
+  
+  chance      Float    @default(1.0) // 0.0 - 1.0 (e.g. 0.05 for 5%)
+  minQuantity Int      @default(1)
+  maxQuantity Int      @default(1)
+  rarity      String   @default("common") // common, uncommon, rare
+  
+  @@unique([enemyId, itemId])
+}
